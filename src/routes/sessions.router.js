@@ -1,15 +1,17 @@
 import { Router } from "express";
 import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
 import passport from "passport";
 import User from "../models/user.model.js";
+import { loginUser } from "../controllers/sessions.controller.js";
+import { userDTO } from "../dto/user.dto.js";
+import SessionsService from "../services/sessions.service.js";
 
 const router = Router();
+const sessionsService = new SessionsService();
 
 /* =========================
    REGISTER
 ========================= */
-
 router.post("/register", async (req, res) => {
   try {
     const { first_name, last_name, email, age, password } = req.body;
@@ -48,62 +50,47 @@ router.post("/register", async (req, res) => {
 /* =========================
    LOGIN
 ========================= */
-
-router.post("/login", async (req, res) => {
-  try {
-    const { email, password } = req.body;
-
-    const user = await User.findOne({ email });
-
-    if (!user) {
-      return res.status(400).json({ error: "Usuario no encontrado" });
-    }
-
-    const isValidPassword = bcrypt.compareSync(password, user.password);
-
-    if (!isValidPassword) {
-      return res.status(400).json({ error: "Contraseña incorrecta" });
-    }
-
-    const token = jwt.sign(
-      {
-        id: user._id,
-        email: user.email,
-        role: user.role
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "1h" }
-    );
-
-    res.json({
-      message: "Login exitoso",
-      token
-    });
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+router.post("/login", loginUser);
 
 /* =========================
-   CURRENT (PROTEGIDO CON JWT)
+   CURRENT USER (PROTEGIDO)
 ========================= */
-
 router.get(
   "/current",
   passport.authenticate("jwt", { session: false }),
   (req, res) => {
+    const user = userDTO(req.user);
     res.json({
       message: "Usuario autenticado",
-      user: {
-        _id: req.user._id,
-        first_name: req.user.first_name,
-        last_name: req.user.last_name,
-        email: req.user.email,
-        role: req.user.role
-      }
+      user
     });
   }
 );
+
+/* =========================
+   FORGOT PASSWORD → enviar email
+========================= */
+router.post("/forgot-password", async (req, res) => {
+  try {
+    const { email } = req.body;
+    const result = await sessionsService.sendResetPasswordEmail(email);
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+/* =========================
+   RESET PASSWORD → cambiar contraseña
+========================= */
+router.post("/reset-password", async (req, res) => {
+  try {
+    const { token, newPassword } = req.body;
+    const result = await sessionsService.resetPassword(token, newPassword);
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
 
 export default router;
